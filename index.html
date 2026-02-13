@@ -1,0 +1,258 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Cost Analysis Tool</title>
+  <style>
+    :root{
+      --navy:#163B69;
+      --ink:#0b1220;
+      --muted:#5b6b82;
+      --bg:#f6f8fc;
+      --card:#ffffff;
+      --line:rgba(22,59,105,.18);
+      --radius:16px;
+      --shadow:0 10px 24px rgba(13,30,56,.08);
+      --good:#10b981;
+      --bad:#ef4444;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--ink)}
+    .wrap{max-width:1180px;margin:0 auto;padding:24px}
+    h1{margin:0 0 6px;font-size:34px;color:var(--navy)}
+    .sub{color:var(--muted);margin:0 0 18px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin:14px 0}
+    .grid{display:grid;gap:12px}
+    .g3{grid-template-columns:repeat(3,1fr)}
+    .g4{grid-template-columns:repeat(4,1fr)}
+    label{font-size:12px;color:var(--muted);display:block;margin:0 0 6px}
+    input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:14px;background:#fff}
+    .kpi{padding:14px;border-radius:16px;border:1px solid var(--line);background:#fff}
+    .kpi .t{font-size:12px;color:var(--muted)}
+    .kpi .v{font-size:24px;font-weight:700;margin-top:6px}
+    .kpi.good .v{color:var(--good)}
+    .kpi.bad .v{color:var(--bad)}
+    table{width:100%;border-collapse:separate;border-spacing:0 10px}
+    th{font-size:12px;color:var(--muted);text-align:left;padding:0 8px}
+    td{background:#fff;border:1px solid var(--line);padding:10px 8px}
+    td:first-child{border-top-left-radius:12px;border-bottom-left-radius:12px}
+    td:last-child{border-top-right-radius:12px;border-bottom-right-radius:12px}
+    .btns{display:flex;gap:10px;flex-wrap:wrap}
+    button{border:0;border-radius:14px;padding:10px 14px;font-weight:700;cursor:pointer}
+    .btn{background:var(--navy);color:#fff}
+    .btn2{background:#fff;color:var(--navy);border:1px solid var(--line)}
+    .right{display:flex;justify-content:flex-end}
+    .note{font-size:12px;color:var(--muted);margin-top:10px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Cost Analysis Tool</h1>
+    <p class="sub">Compare client’s current pricing vs Fusion4Branding pricing and show total savings instantly.</p>
+
+    <div class="card grid g3">
+      <div>
+        <label>Client Name</label>
+        <input id="clientName" placeholder="DR Horton - Division / Contact" />
+      </div>
+      <div>
+        <label>Program</label>
+        <input id="program" placeholder="Referral Rewards / Closing Gifts / Drinkware" />
+      </div>
+      <div>
+        <label>Period</label>
+        <select id="period">
+          <option>Monthly</option>
+          <option>Quarterly</option>
+          <option selected>Annual</option>
+          <option>Per Order</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="grid g4">
+        <div class="kpi">
+          <div class="t">Total Client Spend</div>
+          <div class="v" id="kpiClient">$0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="t">Total Our Cost</div>
+          <div class="v" id="kpiOur">$0.00</div>
+        </div>
+        <div class="kpi good">
+          <div class="t">Total Savings</div>
+          <div class="v" id="kpiSave">$0.00</div>
+        </div>
+        <div class="kpi" id="kpiPctBox">
+          <div class="t">Savings %</div>
+          <div class="v" id="kpiPct">0%</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="btns">
+        <button class="btn2" onclick="addRow()">+ Add item</button>
+        <button class="btn2" onclick="resetTable()">Reset</button>
+        <div style="flex:1"></div>
+        <button class="btn" onclick="saveToSheet()">Save to Sheet</button>
+      </div>
+
+      <div style="overflow:auto;margin-top:12px">
+        <table id="tbl">
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Item</th>
+              <th>Vendor</th>
+              <th>Qty</th>
+              <th>Client Unit</th>
+              <th>Our Unit</th>
+              <th>Setup (Client)</th>
+              <th>Setup (Us)</th>
+              <th>Freight (Client)</th>
+              <th>Freight (Us)</th>
+              <th>Line Savings</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="body"></tbody>
+        </table>
+      </div>
+
+      <div class="note" id="status"></div>
+    </div>
+  </div>
+
+<script>
+  const fmt = new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"});
+  const SHEET_ENDPOINT = "https://script.google.com/macros/s/AKfycbzGA8bjksSV7gMX5KO9lhDzjpsIOQCxPHYfXxZl8gEnJt0waW4wr5mL45IGm852L0uP/exec";
+  const pctFmt = (n)=> (isFinite(n) ? (n*100).toFixed(1)+"%" : "0%");
+
+  function addRow(pref={}) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><input data-k="category" placeholder="Drinkware" value="${pref.category||""}"></td>
+      <td><input data-k="item" placeholder="Hydro Flask Tumbler" value="${pref.item||""}"></td>
+      <td><input data-k="vendor" placeholder="PCNA" value="${pref.vendor||""}"></td>
+      <td><input data-k="qty" type="number" min="0" step="1" value="${pref.qty||""}"></td>
+      <td><input data-k="clientUnit" type="number" min="0" step="0.01" value="${pref.clientUnit||""}"></td>
+      <td><input data-k="ourUnit" type="number" min="0" step="0.01" value="${pref.ourUnit||""}"></td>
+      <td><input data-k="setupClient" type="number" min="0" step="0.01" value="${pref.setupClient||0}"></td>
+      <td><input data-k="setupUs" type="number" min="0" step="0.01" value="${pref.setupUs||0}"></td>
+      <td><input data-k="freightClient" type="number" min="0" step="0.01" value="${pref.freightClient||0}"></td>
+      <td><input data-k="freightUs" type="number" min="0" step="0.01" value="${pref.freightUs||0}"></td>
+      <td><div data-k="lineSavings" style="font-weight:700"></div></td>
+      <td class="right"><button class="btn2" onclick="removeRow(this)">Remove</button></td>
+    `;
+    tr.querySelectorAll("input").forEach(inp => inp.addEventListener("input", recalc));
+    document.getElementById("body").appendChild(tr);
+    recalc();
+  }
+
+  function removeRow(btn){
+    btn.closest("tr").remove();
+    recalc();
+  }
+
+  function resetTable(){
+    document.getElementById("body").innerHTML = "";
+    addRow();
+    setStatus("");
+  }
+
+  function getItems(){
+    const rows = [...document.querySelectorAll("#body tr")];
+    return rows.map(r=>{
+      const obj = {};
+      r.querySelectorAll("input").forEach(i=>obj[i.dataset.k]=i.value);
+      // convert numeric fields
+      ["qty","clientUnit","ourUnit","setupClient","setupUs","freightClient","freightUs"].forEach(k=>{
+        obj[k]=Number(obj[k]||0);
+      });
+      return obj;
+    }).filter(x => x.item || x.vendor || x.category); // ignore empty rows
+  }
+
+  function recalc(){
+    const rows = [...document.querySelectorAll("#body tr")];
+    let totalClient = 0, totalOur = 0;
+
+    rows.forEach(r=>{
+      const read = (k)=> Number(r.querySelector(`[data-k="${k}"]`)?.value || 0);
+      const qty = read("qty");
+      const clientUnit = read("clientUnit");
+      const ourUnit = read("ourUnit");
+      const setupClient = read("setupClient");
+      const setupUs = read("setupUs");
+      const freightClient = read("freightClient");
+      const freightUs = read("freightUs");
+
+      const clientTotal = (qty * clientUnit) + setupClient + freightClient;
+      const ourTotal = (qty * ourUnit) + setupUs + freightUs;
+      const savings = clientTotal - ourTotal;
+
+      totalClient += clientTotal;
+      totalOur += ourTotal;
+
+      const cell = r.querySelector(`[data-k="lineSavings"]`);
+      if(cell){
+        cell.textContent = fmt.format(savings || 0);
+        cell.style.color = savings >= 0 ? "var(--good)" : "var(--bad)";
+      }
+    });
+
+    const totalSavings = totalClient - totalOur;
+    const savingsPct = totalClient ? (totalSavings / totalClient) : 0;
+
+    document.getElementById("kpiClient").textContent = fmt.format(totalClient);
+    document.getElementById("kpiOur").textContent = fmt.format(totalOur);
+    document.getElementById("kpiSave").textContent = fmt.format(totalSavings);
+    document.getElementById("kpiPct").textContent = pctFmt(savingsPct);
+
+    const pctBox = document.getElementById("kpiPctBox");
+    pctBox.classList.remove("good","bad");
+    pctBox.classList.add(totalSavings >= 0 ? "good" : "bad");
+  }
+
+  function setStatus(msg){ document.getElementById("status").textContent = msg; }
+
+  async function saveToSheet(){
+    const payload = {
+      clientName: document.getElementById("clientName").value,
+      program: document.getElementById("program").value,
+      period: document.getElementById("period").value,
+      items: getItems()
+    };
+
+    if(!payload.items.length){
+      setStatus("Add at least one item before saving.");
+      return;
+    }
+
+    setStatus("Saving…");
+    try{
+		const res = await fetch(SHEET_ENDPOINT, {
+		method: "POST",
+		headers: {"Content-Type":"application/json"},
+		body: JSON.stringify(payload)
+		});
+
+      const json = await res.json();
+      if(json.ok){
+        setStatus(`Saved ${json.saved} line item(s) to the DB tab.`);
+      }else{
+        setStatus("Save failed: " + (json.error || "Unknown error"));
+      }
+    }catch(err){
+      setStatus("Save failed: " + err);
+    }
+  }
+
+  // init
+  addRow();
+</script>
+</body>
+</html>
